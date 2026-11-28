@@ -58,6 +58,8 @@ export default function PublicProposal() {
     },
     onError: (err) => {
       setConfirming(null);
+      // Ex.: 409 "já foi respondida" — recarrega para mostrar o status real.
+      queryClient.invalidateQueries({queryKey});
       toast.error('Não foi possível registrar sua resposta', {description: err.message});
     },
   });

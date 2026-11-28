@@ -7,7 +7,35 @@ import db from './db.js';
 
 const DEFAULT_WHATSAPP_TEXT =
   'Ola #CLIENTE#, segue o link da proposta #PROPOSTA# no valor de #VALOR#: #LINK#';
-const JWT_SECRET = process.env.JWT_SECRET || 'flex-proposta-secret-key-2026';
+const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
+/*
+ * Sem JWT_SECRET em produção, qualquer um que leia este código poderia forjar tokens.
+ * Em produção a variável é obrigatória; em desenvolvimento usamos um valor local com aviso.
+ */
+function resolveJwtSecret() {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (secret) return secret;
+
+  if (isProduction) {
+    throw new Error('JWT_SECRET não configurado. Defina a variável de ambiente antes de subir a aplicação.');
+  }
+
+  console.warn('[auth] JWT_SECRET ausente: usando segredo local de desenvolvimento. Não use em produção.');
+  return 'dev-only-insecure-secret';
+}
+
+const JWT_SECRET = resolveJwtSecret();
+
+/** Fuso usado quando o cliente não informa a data local (o público do produto é BR). */
+const DEFAULT_TIME_ZONE = 'America/Sao_Paulo';
+
+function todayInTimeZone(timeZone = DEFAULT_TIME_ZONE) {
+  // en-CA formata como YYYY-MM-DD.
+  return new Intl.DateTimeFormat('en-CA', {timeZone, year: 'numeric', month: '2-digit', day: '2-digit'}).format(
+    new Date(),
+  );
+}
 
 type AuthTokenPayload = {
   userId: number;
@@ -263,8 +291,10 @@ export function createApp() {
     const accountId = authReq.user.accountId;
 
     try {
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const today = requireDateOnly(todayKey, 'Data atual');
+      // "Hoje" no fuso do usuário: o painel manda ?today=YYYY-MM-DD. Antes era UTC, e no Brasil
+      // depois das 21h os follow-ups do dia sumiam.
+      const requestedToday = typeof req.query.today === 'string' ? req.query.today : null;
+      const today = parseDateOnly(requestedToday) ?? requireDateOnly(todayInTimeZone(), 'Data atual');
       const tomorrow = new Date(today);
       tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
 
@@ -562,13 +592,23 @@ export function createApp() {
     }
 
     try {
+      // Só responde se ainda estiver pendente: depois de aprovada/recusada, o link não troca mais.
       const result = await db.proposal.updateMany({
-        where: {publicLinkUuid: req.params.uuid},
+        where: {
+          publicLinkUuid: req.params.uuid,
+          status: {in: [ProposalStatus.draft, ProposalStatus.sent]},
+        },
         data: {status},
       });
 
       if (result.count === 0) {
-        return res.status(404).json({error: 'Proposta nao encontrada'});
+        const exists = await db.proposal.findUnique({
+          where: {publicLinkUuid: req.params.uuid},
+          select: {id: true},
+        });
+        return exists
+          ? res.status(409).json({error: 'Esta proposta já foi respondida.'})
+          : res.status(404).json({error: 'Proposta não encontrada.'});
       }
 
       res.json({success: true});

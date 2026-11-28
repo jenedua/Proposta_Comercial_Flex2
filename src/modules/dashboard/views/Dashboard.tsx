@@ -7,7 +7,7 @@ import {ArrowUpRight, CalendarCheck2, ExternalLink, MessageCircle, Plus} from 'l
 import {Button, buttonSizes, buttonVariants} from '../../../shared/components/ui/Button';
 import {EmptyState, Panel, SectionTitle, Skeleton} from '../../../shared/components/ui/Surface';
 import {api, session} from '../../../shared/lib/api';
-import {formatCompactCurrency, formatCurrency, formatNumber, pluralize} from '../../../shared/lib/format';
+import {formatCompactCurrency, formatCurrency, formatNumber, pluralize, todayLocalISO} from '../../../shared/lib/format';
 import {buildWhatsAppUrl, type ProposalSummary} from '../../../shared/lib/proposal';
 import {cn} from '../../../shared/lib/utils';
 
@@ -40,7 +40,7 @@ export default function Dashboard() {
 
   const {data: stats, isLoading} = useQuery({
     queryKey: ['dashboardStats'],
-    queryFn: () => api<Stats>('/api/dashboard/stats'),
+    queryFn: () => api<Stats>(`/api/dashboard/stats?today=${todayLocalISO()}`),
   });
 
   const {data: proposals = []} = useQuery({
