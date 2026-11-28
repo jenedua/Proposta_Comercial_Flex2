@@ -1,211 +1,330 @@
-import React from 'react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { Button } from '../../../shared/components/ui/Button';
-import { Input } from '../../../shared/components/ui/Input';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import {useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
+import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {toast} from 'sonner';
+import {ArrowLeft, ListPlus, Plus, Trash2, UserPlus} from 'lucide-react';
+import {Button, buttonSizes, buttonVariants} from '../../../shared/components/ui/Button';
+import {Field, Input, Select, Textarea} from '../../../shared/components/ui/Input';
+import {EmptyState, Panel, SectionTitle} from '../../../shared/components/ui/Surface';
+import {api} from '../../../shared/lib/api';
+import {formatCurrency, pluralize, todayLocalISO} from '../../../shared/lib/format';
+import {cn} from '../../../shared/lib/utils';
+
+type Customer = {id: number; name: string};
+type Product = {id: number; description: string; price: number};
+
+type Item = {
+  key: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  product_service_id?: number;
+};
+
+const toNumber = (value: string) => {
+  const parsed = parseFloat(String(value).replace(',', '.'));
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const lineTotal = (item: Item) => toNumber(item.quantity) * toNumber(item.unit_price);
+
+const newItem = (): Item => ({key: crypto.randomUUID(), description: '', quantity: '1', unit_price: ''});
 
 export default function ProposalForm() {
-  const token = localStorage.getItem('flex_token');
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [formData, setFormData] = useState({
     customer_id: '',
     title: '',
-    proposal_date: new Date().toISOString().split('T')[0],
+    proposal_date: todayLocalISO(),
     followup_date: '',
     notes: '',
   });
+  const [items, setItems] = useState<Item[]>(() => [newItem()]);
 
-  const [items, setItems] = useState<any[]>([]);
-
-  // Carregar Clientes para o Select
-  const { data: customers = [] } = useQuery({
+  const {data: customers = [], isLoading: loadingCustomers} = useQuery({
     queryKey: ['customers'],
-    queryFn: async () => {
-      const res = await fetch('/api/customers', { headers: { Authorization: `Bearer ${token}` } });
-      return res.json();
-    }
+    queryFn: () => api<Customer[]>('/api/customers'),
   });
 
-  // Carregar Produtos para facilitar preenchimento
-  const { data: products = [] } = useQuery({
+  const {data: products = []} = useQuery({
     queryKey: ['products'],
-    queryFn: async () => {
-      const res = await fetch('/api/products', { headers: { Authorization: `Bearer ${token}` } });
-      return res.json();
-    }
+    queryFn: () => api<Product[]>('/api/products'),
   });
 
-  const handleAddItem = () => {
-    setItems([...items, { description: '', quantity: 1, unit_price: 0, total_price: 0 }]);
+  const updateItem = (key: string, patch: Partial<Item>) => {
+    setItems((current) =>
+      current.map((item) => {
+        if (item.key !== key) return item;
+        const next = {...item, ...patch};
+        // Escolheu um item do catálogo: preenche o preço padrão.
+        if (patch.description !== undefined) {
+          const product = products.find((p) => p.description === patch.description);
+          if (product) {
+            next.unit_price = String(product.price);
+            next.product_service_id = product.id;
+          } else {
+            next.product_service_id = undefined;
+          }
+        }
+        return next;
+      }),
+    );
   };
 
-  const handleItemChange = (index: number, field: string, value: any) => {
-    const newItems = [...items];
-    newItems[index][field] = value;
-
-    // Auto-preencher preço se selecionar produto existente
-    if (field === 'description') {
-      const prod = products.find((p: any) => p.description === value);
-      if (prod) {
-        newItems[index].unit_price = prod.price;
-        newItems[index].product_service_id = prod.id;
-      }
-    }
-
-    // Recalcular total do item
-    if (field === 'quantity' || field === 'unit_price' || field === 'description') {
-      newItems[index].total_price = Number(newItems[index].quantity) * Number(newItems[index].unit_price);
-    }
-
-    setItems(newItems);
-  };
-
-  const handleRemoveItem = (index: number) => {
-    setItems(items.filter((_, i) => i !== index));
-  };
-
-  const totalValue = items.reduce((acc, item) => acc + item.total_price, 0);
+  const totalValue = items.reduce((sum, item) => sum + lineTotal(item), 0);
 
   const createProposal = useMutation({
-    mutationFn: async () => {
-      const payload = { ...formData, total_value: totalValue, items };
-      const res = await fetch('/api/proposals', {
+    mutationFn: () =>
+      api<{id: number; uuid: string; sequential_number: number}>('/api/proposals', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload)
+        body: {
+          ...formData,
+          total_value: totalValue,
+          items: items.map((item) => ({
+            description: item.description.trim(),
+            quantity: toNumber(item.quantity),
+            unit_price: toNumber(item.unit_price),
+            total_price: lineTotal(item),
+            product_service_id: item.product_service_id,
+          })),
+        },
+      }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({queryKey: ['proposals']});
+      queryClient.invalidateQueries({queryKey: ['dashboardStats']});
+      toast.success(`Proposta #${result.sequential_number} criada`, {
+        description: 'Agora é só enviar o link pelo WhatsApp.',
       });
-      if (!res.ok) throw new Error('Erro ao criar proposta');
-      return res.json();
-    },
-    onSuccess: () => {
       navigate('/proposals');
-    }
+    },
+    onError: (error) => toast.error('Não foi possível salvar a proposta', {description: error.message}),
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) return alert('Adicione pelo menos um item à proposta.');
+    if (items.length === 0) {
+      toast.error('Adicione pelo menos um item à proposta.');
+      return;
+    }
     createProposal.mutate();
   };
 
+  const backLink = (
+    <Link
+      to="/proposals"
+      className={cn(
+        'inline-flex items-center gap-1.5 text-sm font-medium text-ink-3 transition-colors duration-150 hover:text-ink',
+      )}
+    >
+      <ArrowLeft className="size-4" /> Propostas
+    </Link>
+  );
+
+  if (!loadingCustomers && customers.length === 0) {
+    return (
+      <div className="space-y-5">
+        {backLink}
+        <h1 className="display text-[2rem] sm:text-[2.5rem]">Nova proposta</h1>
+        <EmptyState
+          icon={UserPlus}
+          title="Cadastre um cliente primeiro"
+          description="Toda proposta é feita para um cliente. Leva menos de um minuto."
+          action={
+            <Link to="/customers" className={cn('inline-flex items-center gap-2 font-medium [&_svg]:size-4', buttonVariants.primary, buttonSizes.md)}>
+              <UserPlus /> Cadastrar cliente
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" onClick={() => navigate('/proposals')} className="px-2">
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <h1 className="text-2xl font-bold text-gray-900">Nova Proposta</h1>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <div>
+        {backLink}
+        <h1 className="display mt-3 text-[2rem] sm:text-[2.5rem]">Nova proposta</h1>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-8">
-        {/* Dados Principais */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
-          <h2 className="text-lg font-semibold border-b pb-2">Dados Gerais</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Cliente *</label>
-              <select 
-                required
-                className="flex h-10 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                value={formData.customer_id}
-                onChange={e => setFormData({...formData, customer_id: e.target.value})}
-              >
-                <option value="">Selecione um cliente...</option>
-                {customers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-5">
+          <Panel className="p-5 sm:p-6">
+            <SectionTitle eyebrow="Passo 1" title="Para quem e quando" />
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              <Field label="Cliente" htmlFor="f-customer" required>
+                <Select
+                  id="f-customer"
+                  required
+                  value={formData.customer_id}
+                  onChange={(e) => setFormData({...formData, customer_id: e.target.value})}
+                >
+                  <option value="">Selecione…</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Título da proposta" htmlFor="f-title" required>
+                <Input
+                  id="f-title"
+                  required
+                  maxLength={140}
+                  value={formData.title}
+                  onChange={(e) => setFormData({...formData, title: e.target.value})}
+                  placeholder="Ex.: Desenvolvimento de site"
+                />
+              </Field>
+              <Field label="Data da proposta" htmlFor="f-date" required>
+                <Input
+                  id="f-date"
+                  type="date"
+                  required
+                  value={formData.proposal_date}
+                  onChange={(e) => setFormData({...formData, proposal_date: e.target.value})}
+                />
+              </Field>
+              <Field label="Lembrar de fazer follow-up em" htmlFor="f-followup" hint="Aparece no Dashboard no dia escolhido.">
+                <Input
+                  id="f-followup"
+                  type="date"
+                  min={formData.proposal_date}
+                  value={formData.followup_date}
+                  onChange={(e) => setFormData({...formData, followup_date: e.target.value})}
+                />
+              </Field>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Título da Proposta *</label>
-              <Input required value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} placeholder="Ex: Desenvolvimento de Site" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Data da Proposta *</label>
-              <Input type="date" required value={formData.proposal_date} onChange={e => setFormData({...formData, proposal_date: e.target.value})} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Data de Follow-up</label>
-              <Input type="date" value={formData.followup_date} onChange={e => setFormData({...formData, followup_date: e.target.value})} />
-            </div>
-          </div>
-        </div>
+          </Panel>
 
-        {/* Itens da Proposta */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
-          <h2 className="text-lg font-semibold border-b pb-2">Itens da Proposta</h2>
-          
-          <div className="space-y-3">
-            {items.map((item, index) => (
-              <div key={index} className="flex items-end gap-3 bg-gray-50 p-3 rounded-lg border border-gray-100">
-                <div className="flex-1">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">Descrição do Produto/Serviço</label>
-                  <Input 
-                    list="products-list"
-                    value={item.description} 
-                    onChange={e => handleItemChange(index, 'description', e.target.value)} 
-                    placeholder="Digite ou selecione..."
-                    required
-                  />
-                </div>
-                <div className="w-24">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">Qtd</label>
-                  <Input type="number" min="1" step="0.01" value={item.quantity} onChange={e => handleItemChange(index, 'quantity', e.target.value)} required />
-                </div>
-                <div className="w-32">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">Valor Unit. (R$)</label>
-                  <Input type="number" step="0.01" value={item.unit_price} onChange={e => handleItemChange(index, 'unit_price', e.target.value)} required />
-                </div>
-                <div className="w-32">
-                  <label className="block text-xs font-medium text-gray-500 mb-1">Total (R$)</label>
-                  <div className="h-10 flex items-center px-3 bg-gray-200 rounded-md font-medium text-gray-700">
-                    {item.total_price.toFixed(2)}
+          <Panel className="p-5 sm:p-6">
+            <SectionTitle
+              eyebrow="Passo 2"
+              title="Itens"
+              aside={<span className="text-sm text-ink-3">{pluralize(items.length, 'item', 'itens')}</span>}
+            />
+
+            <div className="mt-5 space-y-3">
+              {items.length === 0 && (
+                <EmptyState icon={ListPlus} title="Nenhum item" description="Adicione o que está sendo orçado." className="py-8" />
+              )}
+
+              {items.map((item, index) => (
+                <div
+                  key={item.key}
+                  className="ui-enter grid grid-cols-2 gap-3 rounded-card border border-line bg-surface-raised p-3 sm:p-4 md:grid-cols-[minmax(0,1fr)_5.5rem_8.5rem_8rem_auto] md:items-end"
+                >
+                  <Field label={`Item ${index + 1}`} htmlFor={`i-desc-${item.key}`} className="col-span-2 md:col-span-1">
+                    <Input
+                      id={`i-desc-${item.key}`}
+                      list="products-list"
+                      required
+                      value={item.description}
+                      onChange={(e) => updateItem(item.key, {description: e.target.value})}
+                      placeholder="Digite ou escolha do catálogo"
+                    />
+                  </Field>
+                  <Field label="Qtd." htmlFor={`i-qty-${item.key}`}>
+                    <Input
+                      id={`i-qty-${item.key}`}
+                      inputMode="decimal"
+                      required
+                      value={item.quantity}
+                      onChange={(e) => updateItem(item.key, {quantity: e.target.value.replace(/[^\d.,]/g, '')})}
+                      className="num"
+                    />
+                  </Field>
+                  <Field label="Valor unit. (R$)" htmlFor={`i-price-${item.key}`}>
+                    <Input
+                      id={`i-price-${item.key}`}
+                      inputMode="decimal"
+                      required
+                      value={item.unit_price}
+                      onChange={(e) => updateItem(item.key, {unit_price: e.target.value.replace(/[^\d.,]/g, '')})}
+                      placeholder="0,00"
+                      className="num"
+                    />
+                  </Field>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-medium text-ink-2">Total</span>
+                    <span className="num flex h-11 items-center rounded-control bg-surface-sunken px-3.5 font-semibold text-ink">
+                      {formatCurrency(lineTotal(item))}
+                    </span>
                   </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="self-end justify-self-end text-ink-3 hover:bg-danger-soft hover:text-danger md:justify-self-auto"
+                    onClick={() => setItems((current) => current.filter((i) => i.key !== item.key))}
+                    aria-label={`Remover item ${index + 1}`}
+                  >
+                    <Trash2 />
+                  </Button>
                 </div>
-                <Button type="button" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50 px-3" onClick={() => handleRemoveItem(index)}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
 
-          <datalist id="products-list">
-            {products.map((p: any) => <option key={p.id} value={p.description} />)}
-          </datalist>
+            <datalist id="products-list">
+              {products.map((p) => (
+                <option key={p.id} value={p.description} />
+              ))}
+            </datalist>
 
-          <Button type="button" variant="outline" onClick={handleAddItem} className="w-full border-dashed gap-2">
-            <Plus className="h-4 w-4" /> Adicionar Item
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setItems((current) => [...current, newItem()])}
+              className="mt-3 w-full border-dashed"
+            >
+              <Plus /> Adicionar item
+            </Button>
+          </Panel>
 
-          <div className="flex justify-end pt-4 border-t mt-4">
-            <div className="text-right">
-              <span className="text-gray-500 mr-4">Valor Total da Proposta:</span>
-              <span className="text-3xl font-bold text-blue-600">
-                {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalValue)}
-              </span>
+          <Panel className="p-5 sm:p-6">
+            <SectionTitle eyebrow="Passo 3" title="Condições e observações" />
+            <Textarea
+              className="mt-5"
+              aria-label="Observações"
+              placeholder="Forma de pagamento, prazo de entrega, validade da proposta…"
+              value={formData.notes}
+              onChange={(e) => setFormData({...formData, notes: e.target.value})}
+            />
+          </Panel>
+        </div>
+
+        {/* Resumo: fixo ao rolar no desktop. */}
+        <aside className="xl:sticky xl:top-8">
+          <div className="rounded-panel bg-ink p-6 text-white shadow-overlay">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/55">Valor total</p>
+            <p className="num mt-2 break-words text-[2.25rem] font-semibold leading-none tracking-[-0.03em]">
+              {formatCurrency(totalValue)}
+            </p>
+            <p className="mt-2 text-sm text-white/60">{pluralize(items.length, 'item', 'itens')}</p>
+
+            <div className="mt-6 flex flex-col gap-2">
+              <Button
+                type="submit"
+                size="lg"
+                loading={createProposal.isPending}
+                className="bg-white text-ink hover:bg-white/90"
+              >
+                Salvar proposta
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => navigate('/proposals')}
+                className="text-white/70 hover:bg-white/10 hover:text-white"
+              >
+                Cancelar
+              </Button>
             </div>
           </div>
-        </div>
-
-        {/* Observações */}
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
-          <h2 className="text-lg font-semibold border-b pb-2">Observações Adicionais</h2>
-          <textarea 
-            className="w-full rounded-md border border-gray-300 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 min-h-[100px]"
-            placeholder="Termos, condições de pagamento, validade da proposta..."
-            value={formData.notes}
-            onChange={e => setFormData({...formData, notes: e.target.value})}
-          />
-        </div>
-
-        <div className="flex justify-end gap-4">
-          <Button type="button" variant="ghost" onClick={() => navigate('/proposals')}>Cancelar</Button>
-          <Button type="submit" size="lg" disabled={createProposal.isPending}>
-            {createProposal.isPending ? 'Salvando...' : 'Salvar Proposta'}
-          </Button>
-        </div>
-      </form>
-    </div>
+        </aside>
+      </div>
+    </form>
   );
 }

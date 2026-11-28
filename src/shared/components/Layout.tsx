@@ -1,21 +1,25 @@
 import {Navigate, Outlet} from 'react-router-dom';
-import Sidebar from './Sidebar';
+import {Sidebar, MobileTopBar, MobileTabBar} from './Sidebar';
+import {session} from '../lib/api';
 
 export default function Layout() {
-  const token = localStorage.getItem('flex_token');
-
-  if (!token) {
+  if (!session.getToken()) {
     return <Navigate to="/login" replace />;
   }
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#ece8df_0%,#efe9df_36%,#f6f2eb_100%)] text-[#161616]">
+    <div className="min-h-dvh bg-canvas text-ink">
       <Sidebar />
-      <main className="min-h-screen lg:pl-[18.5rem]">
-        <div className="mx-auto max-w-[1500px] px-4 pb-6 sm:px-6 sm:pb-8 lg:px-8 lg:py-8">
+      <MobileTopBar />
+
+      <main className="min-h-dvh lg:pl-[18.5rem]">
+        {/* No mobile, espaço para a barra de abas fixa + área segura do iPhone. */}
+        <div className="mx-auto max-w-[1400px] px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] pt-4 sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </div>
       </main>
+
+      <MobileTabBar />
     </div>
   );
 }

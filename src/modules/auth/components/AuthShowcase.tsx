@@ -1,85 +1,88 @@
+import {Check, MessageCircle} from 'lucide-react';
 import AuthBrand from './AuthBrand';
-
-type ShowcaseMetric = {
-  value: string;
-  label: string;
-};
 
 type AuthShowcaseProps = {
   title: string;
   description: string;
-  chips: string[];
-  metrics: ShowcaseMetric[];
 };
 
-export default function AuthShowcase({
-  title,
-  description,
-  chips,
-  metrics,
-}: AuthShowcaseProps) {
+/*
+ * Lado escuro do login/cadastro: mostra o produto de verdade (a mensagem do WhatsApp
+ * e a proposta que o cliente aprova), em vez de formas abstratas. Estático: é tela de
+ * passagem, vista toda vez que alguém entra.
+ */
+export default function AuthShowcase({title, description}: AuthShowcaseProps) {
   return (
-    <aside className="relative hidden min-h-[620px] overflow-hidden bg-[#080808] p-7 text-white lg:flex lg:flex-col lg:justify-between xl:p-9">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(255,255,255,0.08),_transparent_34%),linear-gradient(135deg,_rgba(255,255,255,0.03),_transparent_42%)]" />
-        <div className="absolute -right-20 top-[-4%] h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle,_rgba(201,187,167,0.2),_transparent_62%)]" />
-        <div className="absolute bottom-16 left-[-80px] h-px w-80 rotate-[24deg] bg-gradient-to-r from-transparent via-white/18 to-transparent" />
-        <div className="absolute right-6 top-10 h-[1px] w-52 rotate-[-44deg] bg-gradient-to-r from-transparent via-white/35 to-transparent" />
-        <div className="absolute right-20 top-24 h-[1px] w-80 rotate-[-44deg] bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-        <div className="absolute right-0 top-0 h-56 w-56 bg-[radial-gradient(circle_at_top_right,_rgba(255,255,255,0.1),_transparent_60%)]" />
-      </div>
+    <aside className="relative hidden overflow-hidden bg-[#0c0c0c] p-8 text-white lg:flex lg:flex-col lg:justify-between xl:p-10">
+      <div
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_10%,rgba(127,150,255,0.16),transparent_45%),radial-gradient(circle_at_10%_90%,rgba(201,187,167,0.12),transparent_40%)]"
+        aria-hidden
+      />
 
-      <div className="relative">
-        <AuthBrand tone="dark" caption="Acesso comercial" className="mb-10 text-white/90" />
+      <AuthBrand tone="dark" caption="Propostas que fecham" className="relative" />
 
-        <div className="relative mb-10 flex h-52 items-center justify-center overflow-hidden rounded-[30px] border border-white/8 bg-[linear-gradient(145deg,rgba(255,255,255,0.06),rgba(255,255,255,0.01))]">
-          <div className="absolute left-[22%] top-[8%] h-44 w-14 origin-bottom rotate-[33deg] rounded-[28px] bg-[linear-gradient(180deg,#3b3839_0%,#1e1d1d_100%)] shadow-[0_20px_50px_rgba(0,0,0,0.45)]" />
-          <div className="absolute right-[27%] top-[8%] h-44 w-14 origin-bottom rotate-[-33deg] rounded-[28px] bg-[linear-gradient(180deg,#3b3839_0%,#1e1d1d_100%)] shadow-[0_20px_50px_rgba(0,0,0,0.45)]" />
-          <div className="absolute top-[36%] h-9 w-9 rotate-45 bg-[linear-gradient(180deg,#8d6f5d_0%,#4f4038_100%)] opacity-85 shadow-[0_12px_20px_rgba(0,0,0,0.4)]" />
-          <div className="absolute bottom-8 left-12 h-16 w-28 rounded-full bg-black/40 blur-2xl" />
-        </div>
-
-        <div className="max-w-md">
-          <p className="text-sm uppercase tracking-[0.18em] text-white/42">Menos ruido, mais foco</p>
-          <h2 className="mt-4 max-w-md text-[2.45rem] font-semibold leading-[0.98] tracking-[-0.05em] text-white">
-            {title}
-          </h2>
-          <p className="mt-4 max-w-sm text-sm leading-7 text-white/56">{description}</p>
-        </div>
-      </div>
-
-      <div className="relative overflow-hidden rounded-[30px] border border-white/10 bg-white/[0.08] p-6 shadow-[0_18px_40px_rgba(0,0,0,0.35)] backdrop-blur">
-        <div className="absolute -right-8 top-0 h-20 w-28 rounded-bl-[28px] rounded-tr-[28px] bg-black/30" />
-
-        <div className="relative space-y-5">
-          <div className="flex flex-wrap gap-2.5">
-            {chips.map((chip) => (
-              <span
-                key={chip}
-                className="rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-medium uppercase tracking-[0.2em] text-white/58"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            {metrics.map((item) => (
-              <div
-                key={item.label}
-                className="rounded-[20px] border border-white/8 bg-black/20 px-4 py-4"
-              >
-                <p className="text-[11px] uppercase tracking-[0.26em] text-white/35">{item.label}</p>
-                <p className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-white">{item.value}</p>
-              </div>
-            ))}
-          </div>
-
-          <p className="max-w-sm text-sm leading-7 text-white/52">
-            Um acesso mais objetivo para voce entrar rapido e seguir direto para o trabalho.
+      {/* Prévia: conversa → proposta aprovada */}
+      <div className="relative mx-auto my-10 w-full max-w-sm" aria-hidden>
+        <div className="ml-auto w-[85%] rounded-2xl rounded-tr-md bg-[#1f3d2c] px-4 py-3 text-[13px] leading-5 text-white/90 shadow-[0_12px_30px_rgba(0,0,0,0.35)]">
+          <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#7ddc9f]">
+            <MessageCircle className="size-3.5" /> WhatsApp
+          </p>
+          <p className="mt-1">
+            Olá, Padaria Pão Dourado! Segue o link da proposta #12 no valor de R$ 5.400,00.
           </p>
         </div>
+
+        <div className="relative -mt-2 ml-2 w-[92%] rounded-[22px] bg-[#f7f3ec] p-5 text-ink shadow-[0_30px_60px_rgba(0,0,0,0.5)]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-3">Proposta de</p>
+              <p className="text-sm font-semibold">Estúdio Aurora</p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-success px-2.5 py-1 text-[11px] font-medium text-white">
+              <Check className="size-3" /> Aprovada
+            </span>
+          </div>
+          <p className="mt-4 text-lg font-semibold leading-tight tracking-[-0.02em]">Redes sociais — trimestre</p>
+          <div className="mt-4 space-y-2 border-t border-line pt-3 text-[13px]">
+            <div className="flex justify-between gap-3">
+              <span className="text-ink-2">Gestão de redes sociais</span>
+              <span className="num font-medium">R$ 5.400,00</span>
+            </div>
+            <div className="flex justify-between gap-3 text-ink-3">
+              <span>3 × R$ 1.800,00</span>
+            </div>
+          </div>
+          <div className="mt-4 flex items-end justify-between rounded-2xl bg-ink px-4 py-3 text-white">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/55">Total</span>
+            <span className="num text-xl font-semibold tracking-[-0.02em]">R$ 5.400,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="relative max-w-md">
+        <h2 className="text-[2rem] font-semibold leading-[1.05] tracking-[-0.035em]">{title}</h2>
+        <p className="mt-3 text-[15px] leading-6 text-white/60">{description}</p>
       </div>
     </aside>
+  );
+}
+
+/** Moldura comum de login e cadastro. */
+export function AuthShell({
+  children,
+  showcase,
+}: {
+  children: React.ReactNode;
+  showcase: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-dvh bg-canvas text-ink lg:p-4">
+      <div className="grid min-h-dvh overflow-hidden lg:min-h-[calc(100dvh-2rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:rounded-panel lg:border lg:border-line lg:bg-surface lg:shadow-panel">
+        <main className="flex flex-col px-5 pb-10 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] sm:px-10 lg:px-14 lg:py-10">
+          {children}
+        </main>
+        {showcase}
+      </div>
+    </div>
   );
 }

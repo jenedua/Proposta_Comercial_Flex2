@@ -10,8 +10,16 @@ import Proposals from './modules/proposals/views/Proposals';
 import ProposalForm from './modules/proposals/views/ProposalForm';
 import PublicProposal from './modules/proposals/views/PublicProposal';
 import Settings from './modules/settings/views/Settings';
+import {Toaster} from './shared/components/ui/Toaster';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => (error as {status?: number})?.status !== 401 && failureCount < 2,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 export default function App() {
   return (
@@ -37,6 +45,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      <Toaster />
     </QueryClientProvider>
   );
 }

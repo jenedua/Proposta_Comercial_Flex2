@@ -1,295 +1,302 @@
+import {useState, type CSSProperties} from 'react';
 import {useParams} from 'react-router-dom';
-import {useQuery, useMutation, useQueryClient} from '@tanstack/react-query';
+import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {toast} from 'sonner';
+import {CalendarDays, Check, CheckCircle2, FileX2, X, XCircle} from 'lucide-react';
 import {Button} from '../../../shared/components/ui/Button';
-import {
-  FileText,
-  CheckCircle,
-  XCircle,
-  CalendarDays,
-  CircleDollarSign,
-  UserRound,
-} from 'lucide-react';
+import {ConfirmDialog} from '../../../shared/components/ui/Dialog';
+import {Skeleton} from '../../../shared/components/ui/Surface';
 import AuthBrand from '../../auth/components/AuthBrand';
+import {api} from '../../../shared/lib/api';
+import {formatCurrency, formatDate, formatNumber, pluralize} from '../../../shared/lib/format';
+import type {ProposalStatus} from '../../../shared/lib/proposal';
+import {cn} from '../../../shared/lib/utils';
 
-const currencyFormatter = new Intl.NumberFormat('pt-BR', {
-  style: 'currency',
-  currency: 'BRL',
-});
+type PublicItem = {id: number; description: string; quantity: number; unit_price: number; total_price: number};
+type PublicProposalData = {
+  sequential_number: number;
+  title: string;
+  total_value: number;
+  status: ProposalStatus;
+  proposal_date: string | null;
+  notes: string | null;
+  customer_name: string;
+  company_name: string;
+  items: PublicItem[];
+};
 
-const dateFormatter = new Intl.DateTimeFormat('pt-BR');
+type Answer = 'approved' | 'rejected';
 
+/** Atraso da cascata de entrada (só na primeira carga). */
+const delay = (ms: number) => ({'--d': `${ms}ms`}) as CSSProperties;
+
+/*
+ * Página que o cliente abre pelo link do WhatsApp — quase sempre no celular.
+ * Mobile-first: itens em lista (sem rolagem horizontal) e a resposta numa barra fixa embaixo.
+ */
 export default function PublicProposal() {
   const {uuid} = useParams();
   const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState<Answer | null>(null);
+  const [justAnswered, setJustAnswered] = useState(false);
 
+  const queryKey = ['publicProposal', uuid];
   const {data: proposal, isLoading, error} = useQuery({
-    queryKey: ['publicProposal', uuid],
-    queryFn: async () => {
-      const res = await fetch(`/api/public/proposals/${uuid}`);
-      if (!res.ok) throw new Error('Proposta nao encontrada');
-      return res.json();
-    },
+    queryKey,
+    queryFn: () => api<PublicProposalData>(`/api/public/proposals/${uuid}`, {auth: false}),
+    retry: false,
   });
 
-  const updateStatus = useMutation({
-    mutationFn: async (status: string) => {
-      const res = await fetch(`/api/public/proposals/${uuid}/status`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({status}),
-      });
-      if (!res.ok) throw new Error('Erro ao atualizar status');
-      return res.json();
+  const answer = useMutation({
+    mutationFn: (status: Answer) =>
+      api(`/api/public/proposals/${uuid}/status`, {method: 'POST', body: {status}, auth: false}),
+    onSuccess: (_, status) => {
+      queryClient.setQueryData<PublicProposalData>(queryKey, (old) => (old ? {...old, status} : old));
+      setConfirming(null);
+      setJustAnswered(true);
+      window.scrollTo({top: 0, behavior: 'smooth'});
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({queryKey: ['publicProposal', uuid]});
+    onError: (err) => {
+      setConfirming(null);
+      // Ex.: 409 "já foi respondida" — recarrega para mostrar o status real.
+      queryClient.invalidateQueries({queryKey});
+      toast.error('Não foi possível registrar sua resposta', {description: err.message});
     },
   });
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[linear-gradient(180deg,#ece8df_0%,#f4efe7_100%)] px-4 py-10 sm:px-6">
-        <div className="mx-auto max-w-5xl animate-pulse space-y-4">
-          <div className="h-56 rounded-[32px] border border-black/8 bg-white/70" />
-          <div className="h-20 rounded-[28px] border border-black/8 bg-white/60" />
-          <div className="h-[320px] rounded-[32px] border border-black/8 bg-white/70" />
+      <PageShell>
+        <div className="space-y-4">
+          <Skeleton className="h-10 w-40" />
+          <Skeleton className="h-64 rounded-panel" />
+          <Skeleton className="h-72 rounded-panel" />
         </div>
-      </div>
+      </PageShell>
     );
   }
 
   if (error || !proposal) {
     return (
-      <div className="min-h-screen bg-[linear-gradient(180deg,#ece8df_0%,#f4efe7_100%)] px-4 py-10 sm:px-6">
-        <div className="mx-auto flex max-w-xl flex-col items-center rounded-[32px] border border-black/8 bg-[#f7f3ec]/88 p-8 text-center shadow-[0_24px_80px_rgba(12,12,12,0.08)]">
-          <div className="rounded-full border border-[#c85d4a]/12 bg-[#f7e7e2] p-4 text-[#b24b3b]">
-            <XCircle className="h-8 w-8" />
+      <PageShell>
+        <div className="ui-rise mx-auto mt-10 max-w-md rounded-panel border border-line bg-surface p-8 text-center shadow-panel">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-danger-soft text-danger">
+            <FileX2 className="size-6" />
           </div>
-          <h1 className="mt-6 text-3xl font-semibold tracking-[-0.04em] text-[#111111]">
-            Link invalido
-          </h1>
-          <p className="mt-3 max-w-md text-sm leading-6 text-black/56 sm:text-base">
-            Esta proposta nao foi encontrada ou o link publico nao esta mais disponivel.
+          <h1 className="mt-5 text-2xl font-semibold tracking-[-0.02em]">Proposta não encontrada</h1>
+          <p className="mt-2 text-[15px] leading-6 text-ink-2">
+            O link pode estar incompleto ou a proposta foi removida. Peça um novo link a quem enviou.
           </p>
         </div>
-      </div>
+      </PageShell>
     );
   }
 
   const isPending = proposal.status === 'draft' || proposal.status === 'sent';
   const isApproved = proposal.status === 'approved';
-  const proposalDate = proposal.proposal_date ? dateFormatter.format(new Date(proposal.proposal_date)) : '--';
-
-  const handleApprove = () => {
-    if (window.confirm('Confirmar aprovacao da proposta?')) {
-      updateStatus.mutate('approved');
-    }
-  };
-
-  const handleReject = () => {
-    if (window.confirm('Tem certeza que deseja reprovar esta proposta?')) {
-      updateStatus.mutate('rejected');
-    }
-  };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#ece8df_0%,#f4efe7_100%)] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <div className="mx-auto max-w-5xl space-y-4">
-        <section className="rounded-[32px] border border-black/8 bg-[#f7f3ec]/88 p-6 shadow-[0_24px_80px_rgba(12,12,12,0.08)] sm:p-8">
-          <div className="flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
-            <div className="max-w-2xl">
-              <AuthBrand caption="Proposta publica" className="mb-7" />
-
-              <div className="inline-flex items-center gap-2 rounded-full border border-black/8 bg-white/58 px-3 py-2 text-[11px] font-medium uppercase tracking-[0.2em] text-black/44">
-                <FileText className="h-3.5 w-3.5" />
-                Proposta #{proposal.sequential_number}
-              </div>
-
-              <h1 className="mt-5 text-4xl font-semibold tracking-[-0.05em] text-[#111111] sm:text-[4rem] sm:leading-[0.94]">
-                {proposal.company_name}
-              </h1>
-
-              <p className="mt-3 text-base text-black/58 sm:text-lg">{proposal.title}</p>
-
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-[24px] border border-black/8 bg-white/58 p-4">
-                  <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-black/36">
-                    Preparado para
-                  </p>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="rounded-2xl bg-[#ebe6dd] p-3 text-black/55">
-                      <UserRound className="h-5 w-5" />
-                    </div>
-                    <p className="text-lg font-semibold text-[#111111]">{proposal.customer_name}</p>
-                  </div>
-                </div>
-
-                <div className="rounded-[24px] border border-black/8 bg-white/58 p-4">
-                  <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-black/36">
-                    Data da proposta
-                  </p>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="rounded-2xl bg-[#ebe6dd] p-3 text-black/55">
-                      <CalendarDays className="h-5 w-5" />
-                    </div>
-                    <p className="text-lg font-semibold text-[#111111]">{proposalDate}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="w-full xl:max-w-sm">
-              <div className="rounded-[28px] border border-black/8 bg-[linear-gradient(135deg,#151515_0%,#262933_100%)] p-6 text-white shadow-[0_20px_50px_rgba(17,17,17,0.18)]">
-                <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-white/45">
-                  Valor total
-                </p>
-                <p className="mt-4 text-4xl font-semibold tracking-[-0.05em] text-white">
-                  {currencyFormatter.format(proposal.total_value)}
-                </p>
-
-                <div className="mt-5 flex items-center gap-3 rounded-[20px] border border-white/8 bg-white/[0.06] p-4">
-                  <div className="rounded-2xl bg-white/10 p-3 text-white/75">
-                    <CircleDollarSign className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.2em] text-white/42">
-                      Status
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-white/88">
-                      {isPending
-                        ? 'Aguardando resposta'
-                        : isApproved
-                          ? 'Proposta aprovada'
-                          : 'Proposta reprovada'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {!isPending && (
-          <section
-            className={`rounded-[28px] border px-5 py-4 shadow-[0_16px_45px_rgba(12,12,12,0.05)] sm:px-6 ${
-              isApproved
-                ? 'border-[#bfe9ca] bg-[#edf9f0] text-[#17673a]'
-                : 'border-[#efc7bf] bg-[#fcf0ed] text-[#a24f3d]'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              {isApproved ? (
-                <CheckCircle className="h-6 w-6" />
-              ) : (
-                <XCircle className="h-6 w-6" />
-              )}
-              <p className="text-base font-semibold sm:text-lg">
-                Esta proposta foi {isApproved ? 'aprovada' : 'reprovada'}.
-              </p>
-            </div>
-          </section>
-        )}
-
-        <section className="rounded-[32px] border border-black/8 bg-[#f7f3ec]/88 shadow-[0_24px_80px_rgba(12,12,12,0.08)]">
-          <div className="border-b border-black/6 px-5 py-5 sm:px-6">
-            <h2 className="text-2xl font-semibold tracking-[-0.04em] text-[#111111]">
-              Investimento
-            </h2>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left">
-              <thead>
-                <tr className="border-b border-black/6 text-[11px] font-medium uppercase tracking-[0.22em] text-black/38">
-                  <th className="px-5 py-4 sm:px-6">Descricao</th>
-                  <th className="px-5 py-4 text-center sm:px-6">Qtd</th>
-                  <th className="px-5 py-4 text-right sm:px-6">Valor unit.</th>
-                  <th className="px-5 py-4 text-right sm:px-6">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-black/6">
-                {proposal.items.map((item: any) => (
-                  <tr key={item.id}>
-                    <td className="px-5 py-4 text-sm font-medium text-[#111111] sm:px-6 sm:text-base">
-                      {item.description}
-                    </td>
-                    <td className="px-5 py-4 text-center text-sm text-black/58 sm:px-6">
-                      {item.quantity}
-                    </td>
-                    <td className="px-5 py-4 text-right text-sm text-black/58 sm:px-6">
-                      {currencyFormatter.format(item.unit_price)}
-                    </td>
-                    <td className="px-5 py-4 text-right text-sm font-semibold text-[#111111] sm:px-6 sm:text-base">
-                      {currencyFormatter.format(item.total_price)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex justify-end border-t border-black/6 px-5 py-5 sm:px-6">
-            <div className="rounded-[24px] border border-black/8 bg-white/62 px-5 py-4 text-right">
-              <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-black/36">
-                Valor total
-              </p>
-              <p className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-[#111111] sm:text-3xl">
-                {currencyFormatter.format(proposal.total_value)}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {proposal.notes && (
-          <section className="rounded-[32px] border border-black/8 bg-[#f7f3ec]/88 p-5 shadow-[0_24px_80px_rgba(12,12,12,0.08)] sm:p-6">
-            <h2 className="text-2xl font-semibold tracking-[-0.04em] text-[#111111]">
-              Observacoes
-            </h2>
-            <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-black/62 sm:text-base">
-              {proposal.notes}
-            </p>
-          </section>
-        )}
-
-        {isPending && (
-          <section className="rounded-[32px] border border-black/8 bg-[#f7f3ec]/88 p-5 shadow-[0_24px_80px_rgba(12,12,12,0.08)] sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-black/36">
-                  Resposta
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-[#111111]">
-                  Escolha como deseja seguir
-                </h2>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="w-full border-[#d9b3ab] bg-[#fcf0ed] text-[#9f4a3d] hover:border-[#c9978d] hover:bg-[#f9e5df] sm:w-auto"
-                  onClick={handleReject}
-                  disabled={updateStatus.isPending}
-                >
-                  <XCircle className="mr-2 h-5 w-5" />
-                  Reprovar
-                </Button>
-
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  className="w-full sm:w-auto"
-                  onClick={handleApprove}
-                  disabled={updateStatus.isPending}
-                >
-                  <CheckCircle className="mr-2 h-5 w-5" />
-                  Aprovar
-                </Button>
-              </div>
-            </div>
-          </section>
-        )}
+    <PageShell bottomPadding={isPending}>
+      {/* Remetente */}
+      <div className="ui-rise flex items-center justify-between gap-3" style={delay(0)}>
+        <div className="min-w-0">
+          <p className="eyebrow">Proposta de</p>
+          <p className="mt-1 break-words text-lg font-semibold tracking-[-0.02em] text-ink">{proposal.company_name}</p>
+        </div>
+        <span className="num shrink-0 rounded-full bg-surface-raised px-3 py-1.5 text-xs font-medium text-ink-2 ring-1 ring-line">
+          Nº {proposal.sequential_number}
+        </span>
       </div>
+
+      {/* Resultado da resposta */}
+      {!isPending && <ResultBanner approved={isApproved} fresh={justAnswered} company={proposal.company_name} />}
+
+      {/* Capa */}
+      <section
+        className="ui-rise mt-5 overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
+        style={delay(60)}
+      >
+        <div className="p-6 sm:p-8">
+          <p className="text-[15px] text-ink-2">
+            Para <span className="font-semibold text-ink">{proposal.customer_name}</span>
+          </p>
+          <h1 className="display mt-3 break-words text-[2rem] sm:text-[2.75rem]">{proposal.title}</h1>
+          <p className="mt-4 inline-flex items-center gap-2 text-sm text-ink-3">
+            <CalendarDays className="size-4" />
+            {formatDate(proposal.proposal_date)}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1 bg-ink px-6 py-5 text-white sm:flex-row sm:items-end sm:justify-between sm:px-8">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/55">Investimento total</p>
+            <p className="num mt-1 text-[2.25rem] font-semibold leading-tight tracking-[-0.03em] sm:text-[2.75rem]">
+              {formatCurrency(proposal.total_value)}
+            </p>
+          </div>
+          <p className="text-sm text-white/60">{pluralize(proposal.items.length, 'item', 'itens')}</p>
+        </div>
+      </section>
+
+      {/* Itens */}
+      <section
+        className="ui-rise mt-4 rounded-panel border border-line bg-surface shadow-panel"
+        style={delay(120)}
+      >
+        <h2 className="border-b border-line px-6 py-4 text-lg font-semibold tracking-[-0.02em] sm:px-8">
+          O que está incluído
+        </h2>
+
+        <ul className="divide-y divide-line">
+          {proposal.items.map((item) => (
+            <li key={item.id} className="flex items-start justify-between gap-4 px-6 py-4 sm:px-8">
+              <div className="min-w-0">
+                <p className="break-words font-medium text-ink">{item.description}</p>
+                <p className="num mt-0.5 text-sm text-ink-3">
+                  {formatNumber(item.quantity)} × {formatCurrency(item.unit_price)}
+                </p>
+              </div>
+              <p className="num shrink-0 font-semibold text-ink">{formatCurrency(item.total_price)}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex items-center justify-between gap-4 border-t border-line px-6 py-4 sm:px-8">
+          <p className="text-sm font-medium text-ink-2">Total</p>
+          <p className="num text-xl font-semibold tracking-[-0.02em] text-ink">{formatCurrency(proposal.total_value)}</p>
+        </div>
+      </section>
+
+      {/* Condições */}
+      {proposal.notes && (
+        <section
+          className="ui-rise mt-4 rounded-panel border border-line bg-surface p-6 shadow-panel sm:p-8"
+          style={delay(180)}
+        >
+          <h2 className="text-lg font-semibold tracking-[-0.02em]">Condições</h2>
+          <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-2">{proposal.notes}</p>
+        </section>
+      )}
+
+      {/* Resposta — desktop: no fluxo da página */}
+      {isPending && (
+        <section
+          className="ui-rise mt-4 hidden items-center justify-between gap-6 rounded-panel border border-line bg-surface p-6 shadow-panel sm:flex sm:p-8"
+          style={delay(240)}
+        >
+          <div>
+            <h2 className="text-lg font-semibold tracking-[-0.02em]">O que você decidiu?</h2>
+            <p className="mt-1 text-sm text-ink-3">Sua resposta fica registrada para {proposal.company_name}.</p>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="danger" size="lg" onClick={() => setConfirming('rejected')}>
+              <X /> Recusar
+            </Button>
+            <Button variant="secondary" size="lg" onClick={() => setConfirming('approved')}>
+              <Check /> Aprovar proposta
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <p className="mt-8 flex items-center justify-center gap-2 text-xs text-ink-4">
+        Enviado com <AuthBrand size="sm" caption="" className="scale-90 opacity-70" />
+      </p>
+
+      {/* Resposta — celular: barra fixa ao alcance do polegar */}
+      {isPending && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/90 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 backdrop-blur-xl sm:hidden">
+          <div className="flex gap-2">
+            <Button variant="danger" size="lg" className="px-4" onClick={() => setConfirming('rejected')} aria-label="Recusar proposta">
+              <X /> Recusar
+            </Button>
+            <Button variant="secondary" size="lg" className="flex-1" onClick={() => setConfirming('approved')}>
+              <Check /> Aprovar proposta
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirming === 'approved'}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => answer.mutate('approved')}
+        loading={answer.isPending}
+        tone="secondary"
+        icon={<Check />}
+        title="Aprovar esta proposta?"
+        description={
+          <>
+            Você confirma a proposta <strong className="font-semibold text-ink">“{proposal.title}”</strong> no valor de{' '}
+            <strong className="num font-semibold text-ink">{formatCurrency(proposal.total_value)}</strong>.{' '}
+            A resposta fica registrada para {proposal.company_name}.
+          </>
+        }
+        confirmLabel="Sim, aprovar"
+      />
+
+      <ConfirmDialog
+        open={confirming === 'rejected'}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => answer.mutate('rejected')}
+        loading={answer.isPending}
+        tone="danger"
+        title="Recusar esta proposta?"
+        description={`A recusa fica registrada para ${proposal.company_name}. Se quiser ajustar algo, fale direto com quem enviou.`}
+        confirmLabel="Recusar proposta"
+        cancelLabel="Voltar"
+      />
+    </PageShell>
+  );
+}
+
+function PageShell({children, bottomPadding = false}: {children: React.ReactNode; bottomPadding?: boolean}) {
+  return (
+    <div
+      className={cn(
+        'min-h-dvh bg-canvas px-4 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] sm:px-6 sm:pt-10',
+        bottomPadding ? 'pb-32 sm:pb-12' : 'pb-12',
+      )}
+    >
+      <div className="mx-auto max-w-2xl">{children}</div>
     </div>
+  );
+}
+
+function ResultBanner({approved, fresh, company}: {approved: boolean; fresh: boolean; company: string}) {
+  const Icon = approved ? CheckCircle2 : XCircle;
+  return (
+    <section
+      role="status"
+      className={cn(
+        'mt-5 flex items-start gap-4 rounded-panel border p-5 sm:p-6',
+        fresh ? 'ui-pop' : 'ui-rise',
+        approved ? 'border-success-line bg-success-soft' : 'border-danger-line bg-danger-soft',
+      )}
+      style={fresh ? undefined : delay(30)}
+    >
+      <div
+        className={cn(
+          'flex size-11 shrink-0 items-center justify-center rounded-full',
+          approved ? 'bg-success text-white' : 'bg-danger text-white',
+        )}
+      >
+        <Icon className="size-6" />
+      </div>
+      <div className="min-w-0">
+        <p className={cn('text-lg font-semibold tracking-[-0.02em]', approved ? 'text-success' : 'text-danger')}>
+          {approved ? 'Proposta aprovada' : 'Proposta recusada'}
+        </p>
+        <p className="mt-1 text-[15px] leading-6 text-ink-2">
+          {approved
+            ? fresh
+              ? `Obrigado! Sua aprovação foi registrada para ${company}.`
+              : `Esta proposta já foi aprovada.`
+            : fresh
+              ? `Sua resposta foi registrada para ${company}.`
+              : 'Esta proposta foi recusada.'}
+        </p>
+      </div>
+    </section>
   );
 }

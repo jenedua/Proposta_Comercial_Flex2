@@ -1,56 +1,53 @@
-import React from 'react';
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button } from '../../../shared/components/ui/Button';
-import { Input } from '../../../shared/components/ui/Input';
-import { Users, Plus, Phone, Mail } from 'lucide-react';
+import {useMemo, useState} from 'react';
+import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {toast} from 'sonner';
+import {Mail, Phone, Plus, Search, UserRound, Users} from 'lucide-react';
+import {Button} from '../../../shared/components/ui/Button';
+import {Field, Input} from '../../../shared/components/ui/Input';
+import {EmptyState, PageHeader, Panel, Skeleton} from '../../../shared/components/ui/Surface';
+import {api} from '../../../shared/lib/api';
+import {formatDate, pluralize} from '../../../shared/lib/format';
+import {formatPhoneInput} from '../../../shared/lib/proposal';
+
+type Customer = {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  created_at: string;
+};
+
+const emptyForm = {name: '', email: '', phone: ''};
 
 export default function Customers() {
-  const token = localStorage.getItem('flex_token');
   const queryClient = useQueryClient();
   const [isAdding, setIsAdding] = useState(false);
-  const [formData, setFormData] = useState({ name: '', email: '', phone: '' });
+  const [formData, setFormData] = useState(emptyForm);
+  const [search, setSearch] = useState('');
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let value = e.target.value.replace(/\D/g, '');
-    if (value.length > 11) value = value.slice(0, 11);
-    
-    if (value.length > 10) {
-      value = value.replace(/^(\d{2})(\d{5})(\d{4}).*/, '($1) $2-$3');
-    } else if (value.length > 6) {
-      value = value.replace(/^(\d{2})(\d{4})(\d{0,4}).*/, '($1) $2-$3');
-    } else if (value.length > 2) {
-      value = value.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
-    }
-    
-    setFormData({ ...formData, phone: value });
-  };
-
-  const { data: customers = [], isLoading } = useQuery({
+  const {data: customers = [], isLoading} = useQuery({
     queryKey: ['customers'],
-    queryFn: async () => {
-      const res = await fetch('/api/customers', { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error('Erro ao buscar clientes');
-      return res.json();
-    }
+    queryFn: () => api<Customer[]>('/api/customers'),
   });
 
   const createCustomer = useMutation({
-    mutationFn: async (newCustomer: any) => {
-      const res = await fetch('/api/customers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(newCustomer)
-      });
-      if (!res.ok) throw new Error('Erro ao criar cliente');
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['customers'] });
+    mutationFn: (body: typeof emptyForm) => api<Customer>('/api/customers', {method: 'POST', body}),
+    onSuccess: (customer) => {
+      queryClient.invalidateQueries({queryKey: ['customers']});
       setIsAdding(false);
-      setFormData({ name: '', email: '', phone: '' });
-    }
+      setFormData(emptyForm);
+      toast.success('Cliente cadastrado', {description: customer.name});
+    },
+    onError: (error) => toast.error('Não foi possível salvar o cliente', {description: error.message}),
   });
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return customers;
+    return customers.filter((c) =>
+      [c.name, c.email, c.phone].some((value) => value?.toLowerCase().includes(term)),
+    );
+  }, [customers, search]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,78 +55,177 @@ export default function Customers() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Users className="h-6 w-6 text-blue-600" /> Clientes
-          </h1>
-          <p className="text-gray-500 mt-1">Gerencie sua carteira de clientes.</p>
-        </div>
-        <Button onClick={() => setIsAdding(!isAdding)} className="gap-2">
-          <Plus className="h-4 w-4" /> Novo Cliente
-        </Button>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow="Carteira"
+        title="Clientes"
+        description="Quem recebe suas propostas. O telefone é usado para enviar pelo WhatsApp."
+        actions={
+          !isAdding && (
+            <Button onClick={() => setIsAdding(true)}>
+              <Plus /> Novo cliente
+            </Button>
+          )
+        }
+      />
 
       {isAdding && (
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
-          <h2 className="text-lg font-semibold mb-4">Cadastrar Novo Cliente</h2>
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Nome *</label>
-              <Input required value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="Nome do cliente ou empresa" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">E-mail</label>
-              <Input type="email" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} placeholder="email@exemplo.com" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Telefone/WhatsApp</label>
-              <Input value={formData.phone} onChange={handlePhoneChange} placeholder="(11) 99999-9999" />
-            </div>
-            <div className="md:col-span-3 flex justify-end gap-2 mt-2">
-              <Button type="button" variant="ghost" onClick={() => setIsAdding(false)}>Cancelar</Button>
-              <Button type="submit" disabled={createCustomer.isPending}>
-                {createCustomer.isPending ? 'Salvando...' : 'Salvar Cliente'}
+        <Panel className="ui-enter p-5 sm:p-6">
+          <h2 className="text-lg font-semibold tracking-[-0.02em]">Novo cliente</h2>
+          <form onSubmit={handleSubmit} className="mt-4 grid gap-4 md:grid-cols-3">
+            <Field label="Nome" htmlFor="c-name" required>
+              <Input
+                id="c-name"
+                required
+                autoFocus
+                maxLength={120}
+                value={formData.name}
+                onChange={(e) => setFormData({...formData, name: e.target.value})}
+                placeholder="Pessoa ou empresa"
+              />
+            </Field>
+            <Field label="E-mail" htmlFor="c-email">
+              <Input
+                id="c-email"
+                type="email"
+                autoCapitalize="none"
+                value={formData.email}
+                onChange={(e) => setFormData({...formData, email: e.target.value})}
+                placeholder="email@exemplo.com"
+              />
+            </Field>
+            <Field label="Telefone / WhatsApp" htmlFor="c-phone" hint="Sem telefone, não dá para enviar pelo WhatsApp.">
+              <Input
+                id="c-phone"
+                type="tel"
+                inputMode="tel"
+                value={formData.phone}
+                onChange={(e) => setFormData({...formData, phone: formatPhoneInput(e.target.value)})}
+                placeholder="(11) 99999-9999"
+              />
+            </Field>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end md:col-span-3">
+              <Button type="button" variant="ghost" onClick={() => setIsAdding(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" loading={createCustomer.isPending}>
+                Salvar cliente
               </Button>
             </div>
           </form>
-        </div>
+        </Panel>
       )}
 
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-gray-50 border-b border-gray-200 text-sm text-gray-500">
-              <th className="p-4 font-medium">Nome</th>
-              <th className="p-4 font-medium">Contatos</th>
-              <th className="p-4 font-medium">Data de Cadastro</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {isLoading ? (
-              <tr><td colSpan={3} className="p-8 text-center text-gray-500">Carregando...</td></tr>
-            ) : customers.length === 0 ? (
-              <tr><td colSpan={3} className="p-8 text-center text-gray-500">Nenhum cliente cadastrado.</td></tr>
-            ) : (
-              customers.map((c: any) => (
-                <tr key={c.id} className="hover:bg-gray-50 transition-colors">
-                  <td className="p-4 font-medium text-gray-900">{c.name}</td>
-                  <td className="p-4">
-                    <div className="flex flex-col gap-1 text-sm text-gray-600">
-                      {c.phone && <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {c.phone}</span>}
-                      {c.email && <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {c.email}</span>}
-                    </div>
-                  </td>
-                  <td className="p-4 text-sm text-gray-500">
-                    {new Date(c.created_at).toLocaleDateString('pt-BR')}
-                  </td>
+      <Panel className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-sm text-ink-3">
+            {isLoading ? 'Carregando…' : pluralize(customers.length, 'cliente', 'clientes')}
+          </p>
+          <div className="sm:w-72">
+            <Input
+              icon={Search}
+              type="search"
+              placeholder="Buscar por nome, e-mail ou telefone"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Buscar clientes"
+              className="h-10"
+            />
+          </div>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-3 p-4 sm:p-6">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-14" />
+            ))}
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="p-4 sm:p-6">
+            <EmptyState
+              icon={Users}
+              title="Nenhum cliente ainda"
+              description="Cadastre o primeiro cliente para montar uma proposta."
+              action={
+                <Button onClick={() => setIsAdding(true)}>
+                  <Plus /> Novo cliente
+                </Button>
+              }
+            />
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="p-4 sm:p-6">
+            <EmptyState icon={Search} title="Nada encontrado" description={`Nenhum cliente corresponde a "${search}".`} />
+          </div>
+        ) : (
+          <>
+            {/* Desktop: tabela */}
+            <table className="hidden w-full table-fixed text-left md:table">
+              <thead>
+                <tr className="border-b border-line">
+                  <th className="eyebrow w-[40%] px-6 py-3">Nome</th>
+                  <th className="eyebrow px-6 py-3">Contato</th>
+                  <th className="eyebrow w-40 px-6 py-3 text-right">Cadastro</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filtered.map((c) => (
+                  <tr key={c.id} className="transition-colors duration-150 hover:bg-surface-raised/70">
+                    <td className="px-6 py-4">
+                      <p className="break-words font-medium text-ink">{c.name}</p>
+                    </td>
+                    <td className="px-6 py-4">
+                      <ContactLines customer={c} />
+                    </td>
+                    <td className="px-6 py-4 text-right text-sm text-ink-3">{formatDate(c.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Mobile: lista */}
+            <ul className="divide-y divide-line md:hidden">
+              {filtered.map((c) => (
+                <li key={c.id} className="flex gap-3 p-4">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-ink-3">
+                    <UserRound className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-medium text-ink">{c.name}</p>
+                    <div className="mt-1">
+                      <ContactLines customer={c} />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function ContactLines({customer}: {customer: Customer}) {
+  if (!customer.phone && !customer.email) {
+    return <span className="text-sm text-ink-4">Sem contato</span>;
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-sm text-ink-2">
+      {customer.phone && (
+        <span className="flex items-center gap-2">
+          <Phone className="size-3.5 shrink-0 text-ink-4" />
+          <span className="num">{customer.phone}</span>
+        </span>
+      )}
+      {customer.email && (
+        <span className="flex min-w-0 items-center gap-2">
+          <Mail className="size-3.5 shrink-0 text-ink-4" />
+          <span className="truncate" title={customer.email}>
+            {customer.email}
+          </span>
+        </span>
+      )}
     </div>
   );
 }

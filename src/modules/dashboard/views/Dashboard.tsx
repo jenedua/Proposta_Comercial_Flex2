@@ -1,308 +1,266 @@
+import {useMemo} from 'react';
+import {Link} from 'react-router-dom';
 import {useQuery} from '@tanstack/react-query';
-import {Users, FileText, CheckCircle, Clock, MessageCircle, ExternalLink} from 'lucide-react';
-import {Button} from '../../../shared/components/ui/Button';
-import {
-  BarChart as RechartsBarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
-import {format, parseISO} from 'date-fns';
-import {ptBR} from 'date-fns/locale';
+import {Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
+import {ArrowUpRight, CalendarCheck2, ExternalLink, MessageCircle, Plus} from 'lucide-react';
+import {Button, buttonSizes, buttonVariants} from '../../../shared/components/ui/Button';
+import {EmptyState, Panel, SectionTitle, Skeleton} from '../../../shared/components/ui/Surface';
+import {api, session} from '../../../shared/lib/api';
+import {formatCompactCurrency, formatCurrency, formatNumber, pluralize, todayLocalISO} from '../../../shared/lib/format';
+import type {ProposalSummary} from '../../../shared/lib/proposal';
+import {useSendWhatsApp} from '../../proposals/useSendWhatsApp';
+import {cn} from '../../../shared/lib/utils';
 
-const overviewConfig = [
-  {
-    key: 'totalCustomers',
-    title: 'Clientes',
-    icon: Users,
-    iconWrap: 'bg-[#e9efff]',
-    iconColor: 'text-[#4a67e8]',
-  },
-  {
-    key: 'totalProposals',
-    title: 'Criadas',
-    icon: FileText,
-    iconWrap: 'bg-[#efebe4]',
-    iconColor: 'text-[#6b5b4b]',
-  },
-  {
-    key: 'approvedProposals',
-    title: 'Aprovadas',
-    icon: CheckCircle,
-    iconWrap: 'bg-[#e7f4ea]',
-    iconColor: 'text-[#2d8a4c]',
-  },
-  {
-    key: 'pendingProposals',
-    title: 'Pendentes',
-    icon: Clock,
-    iconWrap: 'bg-[#f8ede4]',
-    iconColor: 'text-[#d06a2f]',
-  },
-];
+type Stats = {
+  totalCustomers: number;
+  totalProposals: number;
+  approvedProposals: number;
+  pendingProposals: number;
+  chartData: {month: string; total: number}[];
+  followUps: ProposalSummary[];
+};
+
+const monthLabel = new Intl.DateTimeFormat('pt-BR', {month: 'short', timeZone: 'UTC'});
+const longDate = new Intl.DateTimeFormat('pt-BR', {weekday: 'long', day: 'numeric', month: 'long'});
+
+/** Os últimos 6 meses, inclusive os sem aprovação (a API só manda os que têm). */
+function lastSixMonths(data: Stats['chartData']) {
+  const byMonth = new Map(data.map((d) => [d.month, d.total]));
+  const now = new Date();
+  return Array.from({length: 6}, (_, i) => {
+    const date = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 5 + i, 1));
+    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+    return {key, name: monthLabel.format(date).replace('.', ''), total: byMonth.get(key) ?? 0};
+  });
+}
 
 export default function Dashboard() {
-  const token = localStorage.getItem('flex_token');
-  const user = JSON.parse(localStorage.getItem('flex_user') || '{}');
-  const firstName = user?.name?.split?.(' ')?.[0] || 'Operador';
+  const user = session.getUser();
+  const firstName = user.name?.split(' ')[0] || 'por aqui';
 
   const {data: stats, isLoading} = useQuery({
     queryKey: ['dashboardStats'],
-    queryFn: async () => {
-      const res = await fetch('/api/dashboard/stats', {
-        headers: {Authorization: `Bearer ${token}`},
-      });
-      if (!res.ok) throw new Error('Erro ao buscar dados');
-      return res.json();
-    },
+    queryFn: () => api<Stats>(`/api/dashboard/stats?today=${todayLocalISO()}`),
   });
 
-  const {data: settings} = useQuery({
-    queryKey: ['settings'],
-    queryFn: async () => {
-      const res = await fetch('/api/settings', {
-        headers: {Authorization: `Bearer ${token}`},
-      });
-      if (!res.ok) return null;
-      return res.json();
-    },
+  const {data: proposals = []} = useQuery({
+    queryKey: ['proposals'],
+    queryFn: () => api<ProposalSummary[]>('/api/proposals'),
   });
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL',
-    }).format(value);
-  };
+  const sendWhatsApp = useSendWhatsApp();
 
-  const handleWhatsApp = (proposal: any) => {
-    if (!proposal.customer_phone) {
-      alert('Cliente nao possui telefone cadastrado.');
-      return;
-    }
-
-    let text = settings?.whatsapp_default_text || 'Ola #CLIENTE#, segue sua proposta: #LINK#';
-    const link = `${window.location.origin}/p/${proposal.public_link_uuid}`;
-    const valor = formatCurrency(proposal.total_value);
-
-    text = text
-      .replace(/#CLIENTE#/g, proposal.customer_name)
-      .replace(/#PROPOSTA#/g, `#${proposal.sequential_number}`)
-      .replace(/#VALOR#/g, valor)
-      .replace(/#LINK#/g, link);
-
-    const phone = proposal.customer_phone.replace(/\D/g, '');
-    window.open(`https://wa.me/55${phone}?text=${encodeURIComponent(text)}`, '_blank');
-  };
-
-  const chartData = (stats?.chartData || []).map((item: any) => {
-    const date = parseISO(`${item.month}-01`);
+  const money = useMemo(() => {
+    const open = proposals.filter((p) => p.status === 'draft' || p.status === 'sent');
+    const approved = proposals.filter((p) => p.status === 'approved');
+    const rejected = proposals.filter((p) => p.status === 'rejected');
+    const decided = approved.length + rejected.length;
     return {
-      name: format(date, 'MMM/yy', {locale: ptBR}),
-      total: item.total,
+      openValue: open.reduce((sum, p) => sum + p.total_value, 0),
+      approvedValue: approved.reduce((sum, p) => sum + p.total_value, 0),
+      rate: decided > 0 ? Math.round((approved.length / decided) * 100) : null,
+      decided,
     };
-  });
+  }, [proposals]);
 
-  const followUps = stats?.followUps || [];
+  const chartData = useMemo(() => lastSixMonths(stats?.chartData ?? []), [stats]);
+  const hasChartData = chartData.some((d) => d.total > 0);
+  const followUps = stats?.followUps ?? [];
 
   if (isLoading) {
     return (
-      <div className="space-y-4 animate-pulse">
-        <div className="h-56 rounded-[30px] border border-black/8 bg-white/60" />
-        <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
-          <div className="h-[360px] rounded-[30px] border border-black/8 bg-white/60" />
-          <div className="h-[360px] rounded-[30px] border border-black/8 bg-white/60" />
+      <div className="space-y-5">
+        <Skeleton className="h-24 w-72" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-32 rounded-panel" />
+          ))}
+        </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+          <Skeleton className="h-[380px] rounded-panel" />
+          <Skeleton className="h-[380px] rounded-panel" />
         </div>
       </div>
     );
   }
 
+  const kpis = [
+    {
+      label: 'Em aberto',
+      value: formatCurrency(money.openValue),
+      detail: pluralize(stats?.pendingProposals ?? 0, 'proposta aguardando', 'propostas aguardando'),
+      dark: true,
+    },
+    {
+      label: 'Aprovado',
+      value: formatCurrency(money.approvedValue),
+      detail: pluralize(stats?.approvedProposals ?? 0, 'proposta aprovada', 'propostas aprovadas'),
+    },
+    {
+      label: 'Taxa de aprovação',
+      value: money.rate === null ? '—' : `${money.rate}%`,
+      detail: money.decided > 0 ? `de ${pluralize(money.decided, 'proposta respondida', 'propostas respondidas')}` : 'Nenhuma resposta ainda',
+    },
+    {
+      label: 'Clientes',
+      value: formatNumber(stats?.totalCustomers),
+      detail: pluralize(stats?.totalProposals ?? 0, 'proposta criada', 'propostas criadas'),
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      <section className="rounded-[30px] border border-black/8 bg-[#f7f3ec]/82 p-6 shadow-[0_18px_60px_rgba(12,12,12,0.06)] sm:p-7">
-        <div className="grid gap-6 xl:grid-cols-[1.08fr_0.92fr] xl:items-end">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-black/35">
-              Dashboard
-            </p>
-            <h1 className="mt-3 text-4xl font-semibold tracking-[-0.05em] text-[#111111] sm:text-[3.8rem] sm:leading-[0.95]">
-              Ola, {firstName}
-            </h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-black/58 sm:text-base">
-              Um resumo mais limpo do seu comercial, com foco em clientes, propostas e retornos.
-            </p>
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <span className="rounded-full border border-black/8 bg-white/62 px-4 py-2 text-xs font-medium uppercase tracking-[0.18em] text-black/52">
-                {stats?.totalCustomers || 0} clientes
-              </span>
-              <span className="rounded-full border border-black/8 bg-white/62 px-4 py-2 text-xs font-medium uppercase tracking-[0.18em] text-black/52">
-                {stats?.totalProposals || 0} propostas
-              </span>
-              <span className="rounded-full border border-black/8 bg-white/62 px-4 py-2 text-xs font-medium uppercase tracking-[0.18em] text-black/52">
-                {followUps.length} follow-ups hoje
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            {overviewConfig.map((item) => (
-              <div
-                key={item.key}
-                className="rounded-[24px] border border-black/8 bg-white/68 p-4 shadow-[0_12px_30px_rgba(12,12,12,0.04)]"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-black/35">
-                      {item.title}
-                    </p>
-                    <p className="mt-3 text-3xl font-semibold tracking-[-0.05em] text-[#111111]">
-                      {stats?.[item.key] || 0}
-                    </p>
-                  </div>
-
-                  <div className={`rounded-2xl p-3 ${item.iconWrap}`}>
-                    <item.icon className={`h-5 w-5 ${item.iconColor}`} />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+    <div className="space-y-5">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow first-letter:uppercase">{longDate.format(new Date())}</p>
+          <h1 className="display mt-2 text-[2.25rem] sm:text-[3rem]">Olá, {firstName}</h1>
+          <p className="mt-2 text-[15px] text-ink-2">
+            {followUps.length > 0
+              ? `Você tem ${pluralize(followUps.length, 'follow-up', 'follow-ups')} para hoje.`
+              : 'Nenhum follow-up para hoje.'}
+          </p>
         </div>
+        <Link
+          to="/proposals/new"
+          className={cn(
+            'inline-flex items-center justify-center gap-2 font-medium transition-[transform,background-color] duration-150 ease-out active:scale-[0.97] [&_svg]:size-4',
+            buttonVariants.primary,
+            buttonSizes.md,
+          )}
+        >
+          <Plus /> Nova proposta
+        </Link>
+      </header>
+
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Resumo">
+        {kpis.map((kpi) => (
+          <div
+            key={kpi.label}
+            className={cn(
+              'min-w-0 rounded-panel border p-4 sm:p-5',
+              (kpi.dark || kpi.label === 'Clientes') && 'col-span-2 sm:col-span-1',
+              kpi.dark ? 'border-transparent bg-ink text-white shadow-overlay' : 'border-line bg-surface shadow-panel',
+            )}
+          >
+            <p className={cn('text-[11px] font-semibold uppercase tracking-[0.1em]', kpi.dark ? 'text-white/55' : 'text-ink-3')}>
+              {kpi.label}
+            </p>
+            <p
+              className={cn(
+                'num mt-3 break-words font-semibold leading-none tracking-[-0.03em]',
+                kpi.dark ? 'text-[1.75rem]' : 'text-[1.3rem] sm:text-[1.75rem]',
+              )}
+            >
+              {kpi.value}
+            </p>
+            <p className={cn('mt-2 text-[13px] leading-5 sm:text-sm', kpi.dark ? 'text-white/60' : 'text-ink-3')}>{kpi.detail}</p>
+          </div>
+        ))}
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[1.28fr_0.72fr]">
-        <div className="rounded-[30px] border border-black/8 bg-[#f7f3ec]/82 p-5 shadow-[0_18px_60px_rgba(12,12,12,0.06)] sm:p-6">
-          <div className="mb-5 flex items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-black/35">
-                Performance
-              </p>
-              <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-[#111111]">
-                Aprovado nos ultimos 6 meses
-              </h3>
-            </div>
-          </div>
+      <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <Panel className="p-5 sm:p-6">
+          <SectionTitle
+            eyebrow="Últimos 6 meses"
+            title="Valor aprovado por mês"
+            aside={
+              <Link to="/proposals" className="inline-flex items-center gap-1 text-sm font-medium text-ink-3 transition-colors hover:text-ink">
+                Ver propostas <ArrowUpRight className="size-4" />
+              </Link>
+            }
+          />
 
-          {chartData.length > 0 ? (
-            <div className="h-[300px]">
+          {hasChartData ? (
+            <div className="mt-6 h-[280px]">
               <ResponsiveContainer width="100%" height="100%">
-                <RechartsBarChart data={chartData} margin={{top: 8, right: 8, left: -12, bottom: 0}}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ddd5ca" />
-                  <XAxis
-                    dataKey="name"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{fill: '#736a61', fontSize: 12}}
-                    dy={10}
-                  />
+                {/* Dado funcional: sem animação de entrada. */}
+                <BarChart data={chartData} margin={{top: 4, right: 4, left: 0, bottom: 0}}>
+                  <CartesianGrid vertical={false} stroke="var(--color-line)" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: 'var(--color-ink-3)', fontSize: 12}} dy={8} />
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{fill: '#736a61', fontSize: 12}}
-                    tickFormatter={(value) =>
-                      `R$ ${value >= 1000 ? `${(value / 1000).toFixed(1)}k` : value}`
-                    }
+                    width={80}
+                    tick={{fill: 'var(--color-ink-3)', fontSize: 12}}
+                    tickFormatter={(value: number) => formatCompactCurrency(value)}
                   />
                   <Tooltip
-                    cursor={{fill: '#ece5da'}}
+                    cursor={{fill: 'var(--color-surface-sunken)'}}
                     formatter={(value: number) => [formatCurrency(value), 'Aprovado']}
+                    labelStyle={{color: 'var(--color-ink-3)', textTransform: 'capitalize'}}
                     contentStyle={{
-                      borderRadius: '16px',
-                      border: '1px solid rgba(17,17,17,0.06)',
-                      background: '#fffaf2',
-                      boxShadow: '0 12px 30px rgba(12,12,12,0.08)',
+                      borderRadius: 14,
+                      border: '1px solid var(--color-line)',
+                      background: 'var(--color-surface-raised)',
+                      boxShadow: 'var(--shadow-card)',
+                      fontFamily: 'var(--font-sans)',
+                      fontSize: 13,
                     }}
+                    isAnimationActive={false}
                   />
-                  <Bar dataKey="total" fill="#5f78ec" radius={[8, 8, 0, 0]} maxBarSize={58} />
-                </RechartsBarChart>
+                  <Bar dataKey="total" fill="var(--color-ink)" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="flex h-[300px] flex-col items-center justify-center rounded-[24px] border border-dashed border-black/8 bg-white/35 text-center text-sm text-black/42">
-              <p className="text-base font-medium text-black/55">Sem historico suficiente</p>
-              <p className="mt-2 max-w-xs leading-6">
-                Quando houver propostas aprovadas, o grafico aparece aqui.
-              </p>
-            </div>
+            <EmptyState
+              className="mt-6 h-[280px]"
+              title="Sem aprovações nos últimos 6 meses"
+              description="Quando um cliente aprovar uma proposta, o valor aparece aqui no mês da proposta."
+            />
           )}
-        </div>
+        </Panel>
 
-        <div className="rounded-[30px] border border-black/8 bg-[#f7f3ec]/82 p-5 shadow-[0_18px_60px_rgba(12,12,12,0.06)] sm:p-6">
-          <div className="mb-5 flex items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-medium uppercase tracking-[0.24em] text-black/35">
-                Hoje
-              </p>
-              <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-[#111111]">
-                Follow-ups
-              </h3>
-            </div>
+        <Panel className="p-5 sm:p-6">
+          <SectionTitle
+            eyebrow="Hoje"
+            title="Follow-ups"
+            aside={
+              followUps.length > 0 && (
+                <span className="num rounded-full bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning">{followUps.length}</span>
+              )
+            }
+          />
 
-            <span className="rounded-full border border-black/8 bg-white/62 px-3 py-1.5 text-xs font-medium uppercase tracking-[0.18em] text-black/52">
-              {followUps.length}
-            </span>
-          </div>
-
-          <div className="space-y-3 overflow-y-auto pr-1 xl:max-h-[300px]">
-            {followUps.length > 0 ? (
-              followUps.map((proposal: any) => (
-                <div
-                  key={proposal.id}
-                  className="rounded-[24px] border border-black/8 bg-white/68 p-4 shadow-[0_12px_30px_rgba(12,12,12,0.04)]"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-black/38">
-                        Proposta #{proposal.sequential_number}
+          {followUps.length > 0 ? (
+            <ul className="mt-5 space-y-3 xl:max-h-[300px] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+              {followUps.map((p) => (
+                <li key={p.id} className="rounded-card border border-line bg-surface-raised p-4 shadow-card">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-ink-3">Proposta #{p.sequential_number}</p>
+                      <p className="mt-1 break-words font-semibold text-ink">{p.customer_name}</p>
+                      <p className="mt-0.5 truncate text-sm text-ink-3" title={p.title}>
+                        {p.title}
                       </p>
-                      <h4 className="mt-2 text-base font-semibold text-[#111111]">
-                        {proposal.customer_name}
-                      </h4>
-                      <p className="mt-1 text-sm text-black/48">{proposal.title}</p>
                     </div>
-
-                    <span className="text-sm font-semibold text-[#111111]">
-                      {formatCurrency(proposal.total_value)}
-                    </span>
+                    <p className="num shrink-0 font-semibold text-ink">{formatCurrency(p.total_value)}</p>
                   </div>
-
-                  <div className="mt-4 flex gap-2">
-                    <Button
-                      size="sm"
-                      className="h-10 flex-1 rounded-xl bg-[#111111] px-4 text-sm font-medium text-white hover:opacity-95"
-                      onClick={() => handleWhatsApp(proposal)}
-                    >
-                      <MessageCircle className="mr-2 h-4 w-4" />
-                      Enviar
+                  <div className="mt-3 flex gap-2">
+                    <Button variant="whatsapp" size="sm" className="flex-1" onClick={() => sendWhatsApp(p)}>
+                      <MessageCircle /> Chamar no WhatsApp
                     </Button>
-
                     <Button
                       variant="outline"
-                      size="sm"
-                      className="h-10 rounded-xl border-black/10 bg-white/75 px-3 text-black/68 hover:bg-white"
-                      onClick={() => window.open(`/p/${proposal.public_link_uuid}`, '_blank')}
-                      title="Abrir proposta"
+                      size="icon-sm"
+                      onClick={() => window.open(`/p/${p.public_link_uuid}`, '_blank', 'noopener')}
+                      aria-label="Abrir página do cliente"
                     >
-                      <ExternalLink className="h-4 w-4" />
+                      <ExternalLink />
                     </Button>
                   </div>
-                </div>
-              ))
-            ) : (
-              <div className="flex h-[300px] flex-col items-center justify-center rounded-[24px] border border-dashed border-black/8 bg-white/35 text-center text-sm text-black/42">
-                <CheckCircle className="h-8 w-8 text-black/24" />
-                <p className="mt-4 text-base font-medium text-black/55">Nada agendado por agora</p>
-                <p className="mt-2 max-w-xs leading-6">
-                  Seus proximos contatos do dia vao aparecer aqui.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState
+              icon={CalendarCheck2}
+              className="mt-5"
+              title="Tudo em dia"
+              description="Ao criar uma proposta, escolha uma data de follow-up para ela aparecer aqui."
+            />
+          )}
+        </Panel>
       </section>
     </div>
   );
