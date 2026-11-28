@@ -534,16 +534,22 @@ export function createApp() {
     const authReq = req as AuthedRequest;
     const {status} = req.body;
 
+    if (!Object.values(ProposalStatus).includes(status)) {
+      return res.status(400).json({error: 'Status inválido.'});
+    }
+
     try {
-      await db.proposal.updateMany({
+      const result = await db.proposal.updateMany({
         where: {
           id: Number(req.params.id),
           accountId: authReq.user.accountId,
+          // "Enviada" só promove rascunho: reenviar uma proposta já respondida não a rebaixa.
+          ...(status === ProposalStatus.sent ? {status: ProposalStatus.draft} : {}),
         },
         data: {status},
       });
 
-      res.json({success: true});
+      res.json({success: true, updated: result.count});
     } catch (error: any) {
       res.status(500).json({error: error.message});
     }

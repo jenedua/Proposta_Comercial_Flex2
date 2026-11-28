@@ -8,8 +8,8 @@ import {Input} from '../../../shared/components/ui/Input';
 import {Badge, EmptyState, PageHeader, Panel, Skeleton} from '../../../shared/components/ui/Surface';
 import {api} from '../../../shared/lib/api';
 import {formatCurrency, formatDate, pluralize, todayLocalISO} from '../../../shared/lib/format';
+import {useSendWhatsApp} from '../useSendWhatsApp';
 import {
-  buildWhatsAppUrl,
   publicProposalUrl,
   statusMeta,
   type ProposalStatus,
@@ -36,10 +36,7 @@ export default function Proposals() {
     queryFn: () => api<ProposalSummary[]>('/api/proposals'),
   });
 
-  const {data: settings} = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => api<{whatsapp_default_text: string}>('/api/settings'),
-  });
+  const sendWhatsApp = useSendWhatsApp();
 
   const counts = useMemo(() => {
     const result: Record<Filter, number> = {all: proposals.length, draft: 0, sent: 0, approved: 0, rejected: 0};
@@ -58,17 +55,6 @@ export default function Proposals() {
           String(p.sequential_number).includes(term.replace('#', ''))),
     );
   }, [proposals, filter, search]);
-
-  const sendWhatsApp = (proposal: ProposalSummary) => {
-    const url = buildWhatsAppUrl(proposal, settings?.whatsapp_default_text);
-    if (!url) {
-      toast.error('Cliente sem telefone', {
-        description: `Cadastre o WhatsApp de ${proposal.customer_name} para enviar.`,
-      });
-      return;
-    }
-    window.open(url, '_blank', 'noopener');
-  };
 
   const copyLink = async (proposal: ProposalSummary) => {
     try {

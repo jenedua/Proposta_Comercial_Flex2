@@ -1,14 +1,14 @@
 import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
 import {useQuery} from '@tanstack/react-query';
-import {toast} from 'sonner';
 import {Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {ArrowUpRight, CalendarCheck2, ExternalLink, MessageCircle, Plus} from 'lucide-react';
 import {Button, buttonSizes, buttonVariants} from '../../../shared/components/ui/Button';
 import {EmptyState, Panel, SectionTitle, Skeleton} from '../../../shared/components/ui/Surface';
 import {api, session} from '../../../shared/lib/api';
 import {formatCompactCurrency, formatCurrency, formatNumber, pluralize, todayLocalISO} from '../../../shared/lib/format';
-import {buildWhatsAppUrl, type ProposalSummary} from '../../../shared/lib/proposal';
+import type {ProposalSummary} from '../../../shared/lib/proposal';
+import {useSendWhatsApp} from '../../proposals/useSendWhatsApp';
 import {cn} from '../../../shared/lib/utils';
 
 type Stats = {
@@ -48,10 +48,7 @@ export default function Dashboard() {
     queryFn: () => api<ProposalSummary[]>('/api/proposals'),
   });
 
-  const {data: settings} = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => api<{whatsapp_default_text: string}>('/api/settings'),
-  });
+  const sendWhatsApp = useSendWhatsApp();
 
   const money = useMemo(() => {
     const open = proposals.filter((p) => p.status === 'draft' || p.status === 'sent');
@@ -69,15 +66,6 @@ export default function Dashboard() {
   const chartData = useMemo(() => lastSixMonths(stats?.chartData ?? []), [stats]);
   const hasChartData = chartData.some((d) => d.total > 0);
   const followUps = stats?.followUps ?? [];
-
-  const sendWhatsApp = (proposal: ProposalSummary) => {
-    const url = buildWhatsAppUrl(proposal, settings?.whatsapp_default_text);
-    if (!url) {
-      toast.error('Cliente sem telefone', {description: `Cadastre o WhatsApp de ${proposal.customer_name} para enviar.`});
-      return;
-    }
-    window.open(url, '_blank', 'noopener');
-  };
 
   if (isLoading) {
     return (
