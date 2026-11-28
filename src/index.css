@@ -1,19 +1,263 @@
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
+/*
+ * Proposta Flex — design tokens
+ * Direção: papel quente (bege) + tinta (preto). Uma única linguagem para o app inteiro.
+ * Use sempre os tokens (bg-surface, text-ink-2, rounded-panel, shadow-panel, ease-out…)
+ * em vez de hex avulsos.
+ */
 @theme {
-  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
-  --color-primary-500: #2563eb; /* Azul primário */
-  --color-primary-600: #1d4ed8;
-  --color-secondary-500: #10b981; /* Verde secundário */
-  --color-secondary-600: #059669;
-  --color-background: #f8fafc; /* Cinza bem claro para fundo */
-  --color-surface: #ffffff;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Superfícies */
+  --color-canvas: #ece8df;        /* fundo da página */
+  --color-surface: #f7f3ec;       /* painéis */
+  --color-surface-raised: #fffdf9; /* cards dentro de painéis, inputs */
+  --color-surface-sunken: #efe9df; /* áreas rebaixadas, trilhos, skeleton */
+
+  /* Tinta (texto). Todos passam 4,5:1 sobre surface. */
+  --color-ink: #111111;   /* títulos, valores */
+  --color-ink-2: #4a4540; /* texto de apoio */
+  --color-ink-3: #6b655d; /* rótulos, metadados */
+  --color-ink-4: #9b9389; /* placeholder, ícones inativos (não usar em texto essencial) */
+
+  /* Linhas */
+  --color-line: #e5dfd4;
+  --color-line-strong: #d6cec1;
+
+  /* Marca (o losango do logo) */
+  --color-brand: #5f78ec;
+  --color-brand-soft: #e9edfd;
+
+  /* Status */
+  --color-success: #1f7a43;
+  --color-success-soft: #e7f4ea;
+  --color-success-line: #bfe3ca;
+  --color-danger: #a5432f;
+  --color-danger-soft: #fcf0ed;
+  --color-danger-line: #efc7bf;
+  --color-warning: #a9531c;
+  --color-warning-soft: #f8ede4;
+  --color-info: #3d56c9;
+  --color-info-soft: #e9efff;
+
+  /* WhatsApp — só para a ação de envio */
+  --color-whatsapp: #128c4a;
+  --color-whatsapp-hover: #0f7a40;
+
+  /* Raios */
+  --radius-control: 0.75rem; /* 12px — botões, inputs */
+  --radius-card: 1.25rem;    /* 20px — cards internos */
+  --radius-panel: 1.75rem;   /* 28px — painéis de página */
+
+  /* Sombras (uma escala, do menor ao maior) */
+  --shadow-control: 0 1px 2px rgba(17, 17, 17, 0.06);
+  --shadow-button: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 6px 16px rgba(17, 17, 17, 0.16);
+  --shadow-card: 0 8px 24px rgba(12, 12, 12, 0.04);
+  --shadow-panel: 0 18px 50px rgba(12, 12, 12, 0.06);
+  --shadow-overlay: 0 24px 80px rgba(12, 12, 12, 0.18);
+
+  /* Curvas (Emil Kowalski) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-body {
-  background-color: var(--color-background);
-  font-family: var(--font-sans);
-  color: #1e293b;
+/* Rótulo pequeno em caixa-alta. Tracking moderado: em 11px, 0.24em espalha demais. */
+@utility eyebrow {
+  font-size: 11px;
+  line-height: 1rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-ink-3);
 }
 
+/* Título de página: tracking negativo só em tamanho grande. */
+@utility display {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  color: var(--color-ink);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Valores monetários e números alinhados. */
+  td,
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  a,
+  [role='button'],
+  summary,
+  label {
+    touch-action: manipulation;
+  }
+
+  /* Texto de controle não deve ser selecionado num long-press; conteúdo continua selecionável. */
+  button,
+  [role='button'] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  ::selection {
+    background: #111111;
+    color: #ffffff;
+  }
+
+  /* iOS dá zoom em campos com menos de 16px. */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * Dialog (src/shared/components/ui/Dialog.tsx)
+ * Entra: scale(.96)+fade, 200ms ease-out. Sai: 140ms (saída mais rápida que entrada).
+ */
+.ui-dialog {
+  margin: auto;
+  width: min(100% - 2rem, 28rem);
+  max-height: min(100dvh - 2rem, 40rem);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-overlay);
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity 140ms var(--ease-out),
+    transform 140ms var(--ease-out),
+    overlay 140ms allow-discrete,
+    display 140ms allow-discrete;
+}
+
+.ui-dialog[open] {
+  opacity: 1;
+  transform: scale(1);
+  transition-duration: 200ms;
+}
+
+@starting-style {
+  .ui-dialog[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.ui-dialog::backdrop {
+  background: rgb(17 17 17 / 0);
+  transition:
+    background-color 200ms var(--ease-out),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+.ui-dialog[open]::backdrop {
+  background: rgb(17 17 17 / 0.36);
+}
+
+@starting-style {
+  .ui-dialog[open]::backdrop {
+    background: rgb(17 17 17 / 0);
+  }
+}
+
+/* Entrada suave de blocos que aparecem por ação do usuário (painéis inline, banners). */
+.ui-enter {
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 220ms var(--ease-out);
+}
+
+@starting-style {
+  .ui-enter {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/*
+ * Entrada da página pública (vista uma vez pelo cliente): blocos sobem 8px em cascata curta.
+ * O atraso vem de style={{'--d': '60ms'}} em cada bloco.
+ */
+.ui-rise {
+  transition:
+    opacity 360ms var(--ease-out) var(--d, 0ms),
+    transform 360ms var(--ease-out) var(--d, 0ms);
+}
+
+@starting-style {
+  .ui-rise {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Selo de "aprovada": chega de 0.9, nunca de 0. */
+.ui-pop {
+  transition:
+    opacity 280ms var(--ease-out),
+    transform 280ms var(--ease-out);
+}
+
+@starting-style {
+  .ui-pop {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* Movimento reduzido: troca deslocamento por fade curto, sem zerar o feedback. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  [data-motion='enter'],
+  .ui-enter,
+  .ui-rise,
+  .ui-pop,
+  .ui-dialog {
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .backdrop-blur,
+  .backdrop-blur-md,
+  .backdrop-blur-xl {
+    backdrop-filter: none !important;
+  }
+}

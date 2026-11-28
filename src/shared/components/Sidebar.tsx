@@ -1,114 +1,183 @@
-import {Link, useLocation, useNavigate} from 'react-router-dom';
-import {LayoutDashboard, Users, FileText, Settings, LogOut, Package} from 'lucide-react';
+import {NavLink, useNavigate} from 'react-router-dom';
+import {useQueryClient} from '@tanstack/react-query';
+import {FileText, LayoutDashboard, LogOut, Package, Settings, Users, type LucideIcon} from 'lucide-react';
 import AuthBrand from '../../modules/auth/components/AuthBrand';
+import {session} from '../lib/api';
 import {cn} from '../lib/utils';
 
-const menuItems = [
-  {icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard'},
-  {icon: Users, label: 'Clientes', path: '/customers'},
-  {icon: Package, label: 'Produtos', path: '/products'},
-  {icon: FileText, label: 'Propostas', path: '/proposals'},
-  {icon: Settings, label: 'Configuracoes', path: '/settings'},
+type NavItem = {icon: LucideIcon; label: string; short: string; path: string};
+
+const navItems: NavItem[] = [
+  {icon: LayoutDashboard, label: 'Dashboard', short: 'Início', path: '/dashboard'},
+  {icon: FileText, label: 'Propostas', short: 'Propostas', path: '/proposals'},
+  {icon: Users, label: 'Clientes', short: 'Clientes', path: '/customers'},
+  {icon: Package, label: 'Produtos e serviços', short: 'Catálogo', path: '/products'},
+  {icon: Settings, label: 'Configurações', short: 'Ajustes', path: '/settings'},
 ];
 
-export default function Sidebar() {
-  const location = useLocation();
+/** Iniciais do primeiro e do último nome, ignorando sufixos (Jr, III…). */
+function getInitials(name?: string) {
+  const parts = (name || '')
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part && !/^(jr\.?|sr\.?|filho|neto|ii|iii|iv)$/i.test(part));
+  if (parts.length === 0) return '?';
+  const first = Array.from(parts[0])[0] ?? '';
+  const last = parts.length > 1 ? (Array.from(parts[parts.length - 1])[0] ?? '') : '';
+  return (first + last).toUpperCase();
+}
+
+function useLogout() {
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem('flex_user') || '{}');
-  const firstName = user?.name?.split?.(' ')?.[0] || 'Workspace';
-
-  const handleLogout = () => {
-    localStorage.removeItem('flex_token');
-    localStorage.removeItem('flex_user');
-    navigate('/login');
+  const queryClient = useQueryClient();
+  return () => {
+    session.clear();
+    queryClient.clear();
+    navigate('/login', {replace: true});
   };
+}
 
-  const renderNavLink = (compact = false) =>
-    menuItems.map((item) => {
-      const isActive = location.pathname.startsWith(item.path);
-
-      return (
-        <Link
-          key={item.path}
-          to={item.path}
-          className={cn(
-            'group flex items-center gap-3 transition-all',
-            compact
-              ? 'shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.14em]'
-              : 'rounded-2xl px-4 py-3 text-sm font-medium',
-            isActive
-              ? compact
-                ? 'border-[#111111] bg-[#111111] text-white shadow-[0_10px_25px_rgba(17,17,17,0.18)]'
-                : 'bg-[#111111] text-white shadow-[0_18px_40px_rgba(17,17,17,0.16)]'
-              : compact
-                ? 'border-black/10 bg-white/60 text-black/60 hover:bg-white hover:text-black'
-                : 'text-black/58 hover:bg-white/65 hover:text-black',
-          )}
-        >
-          <item.icon
-            className={cn(
-              compact ? 'h-4 w-4' : 'h-4.5 w-4.5',
-              isActive ? 'text-current' : 'text-black/36 group-hover:text-black/55',
-            )}
-          />
-          <span>{item.label}</span>
-        </Link>
-      );
-    });
+/*
+ * Navegação principal: usada dezenas de vezes por dia, então sem animação de entrada/troca.
+ * Só cor no hover e o "afundar" de 0.97 no press, que é feedback, não decoração.
+ */
+export function Sidebar() {
+  const user = session.getUser();
+  const logout = useLogout();
 
   return (
-    <>
-      <div className="lg:hidden">
-        <div className="px-4 pt-4 sm:px-6">
-          <div className="rounded-[26px] border border-black/8 bg-[#f7f3ec]/88 p-4 shadow-[0_18px_60px_rgba(12,12,12,0.08)] backdrop-blur">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <AuthBrand caption="Painel comercial" />
-                <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.22em] text-black/35">
-                  Sessao ativa
-                </p>
-                <p className="mt-1 text-sm font-semibold text-black/72">{firstName}</p>
-              </div>
-
-              <button
-                onClick={handleLogout}
-                className="rounded-full border border-black/10 bg-white/60 p-2.5 text-black/55 transition-colors hover:bg-white hover:text-black"
-                title="Sair"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-
-            <nav className="mt-4 flex gap-2 overflow-x-auto pb-1">{renderNavLink(true)}</nav>
-          </div>
-        </div>
+    <aside className="fixed inset-y-4 left-4 z-30 hidden w-[264px] flex-col rounded-panel border border-line bg-surface/90 p-4 shadow-panel backdrop-blur-xl lg:flex">
+      <div className="px-2 pb-5 pt-1">
+        <AuthBrand caption="Painel comercial" />
       </div>
 
-      <aside className="fixed bottom-4 left-4 top-4 z-20 hidden w-[264px] flex-col rounded-[30px] border border-black/8 bg-[#f7f3ec]/88 p-4 shadow-[0_24px_80px_rgba(12,12,12,0.08)] backdrop-blur lg:flex">
-        <div className="border-b border-black/6 pb-5">
-          <AuthBrand caption="Painel comercial" />
-
-          <div className="mt-5 rounded-[24px] border border-black/8 bg-white/58 p-4">
-            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-black/35">
-              Sessao ativa
-            </p>
-            <p className="mt-2 text-sm font-semibold text-black/78">{firstName}</p>
-            <p className="mt-1 text-sm text-black/45">{user?.email || 'Acesso autenticado'}</p>
-          </div>
-        </div>
-
-        <nav className="flex-1 space-y-2 overflow-y-auto py-5">{renderNavLink()}</nav>
-
-        <div className="border-t border-black/6 pt-4">
-          <button
-            onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-2xl border border-black/8 bg-white/58 px-4 py-3 text-sm font-medium text-black/60 transition-colors hover:bg-white hover:text-[#9a3f2f]"
+      <nav aria-label="Principal" className="flex-1 space-y-1 overflow-y-auto border-t border-line pt-4">
+        {navItems.map((item) => (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            className={({isActive}) =>
+              cn(
+                'group flex items-center gap-3 rounded-control px-3.5 py-2.5 text-sm font-medium',
+                'transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98]',
+                isActive
+                  ? 'bg-ink text-white shadow-button'
+                  : 'text-ink-2 hover:bg-surface-raised hover:text-ink',
+              )
+            }
           >
-            <LogOut className="h-4.5 w-4.5 text-black/38" />
-            Sair do sistema
-          </button>
+            {({isActive}) => (
+              <>
+                <item.icon
+                  className={cn(
+                    'size-[18px] shrink-0',
+                    isActive ? 'text-white' : 'text-ink-4 group-hover:text-ink-2',
+                  )}
+                />
+                <span className="truncate">{item.label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="mt-4 flex items-center gap-3 rounded-card border border-line bg-surface-raised p-3">
+        <div
+          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-sm font-semibold text-ink-2"
+          aria-hidden
+        >
+          {getInitials(user.name)}
         </div>
-      </aside>
-    </>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-ink" title={user.name}>
+            {user.name || 'Usuário'}
+          </p>
+          <p className="truncate text-xs text-ink-3" title={user.email}>
+            {user.email || 'Sessão ativa'}
+          </p>
+        </div>
+        <button
+          onClick={logout}
+          aria-label="Sair"
+          title="Sair"
+          className="flex size-9 shrink-0 items-center justify-center rounded-control text-ink-3 transition-[background-color,color,transform] duration-150 ease-out hover:bg-danger-soft hover:text-danger active:scale-[0.95]"
+        >
+          <LogOut className="size-4" />
+        </button>
+      </div>
+    </aside>
   );
 }
+
+/** Topo do mobile: fixo, translúcido, com o conteúdo rolando por baixo. */
+export function MobileTopBar() {
+  const user = session.getUser();
+  const logout = useLogout();
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/80 pt-[env(safe-area-inset-top,0px)] backdrop-blur-xl lg:hidden">
+      <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
+        <AuthBrand caption="Painel comercial" size="sm" />
+        <div className="flex items-center gap-2">
+          <div
+            className="flex size-9 items-center justify-center rounded-full bg-surface-raised text-xs font-semibold text-ink-2 ring-1 ring-line"
+            title={user.name}
+            aria-hidden
+          >
+            {getInitials(user.name)}
+          </div>
+          <button
+            onClick={logout}
+            aria-label="Sair"
+            className="flex size-9 items-center justify-center rounded-control text-ink-3 transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-raised hover:text-ink active:scale-[0.95]"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Abas inferiores do mobile: alcance do polegar, respeitando a área segura. */
+export function MobileTabBar() {
+  return (
+    <nav
+      aria-label="Principal"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-surface/90 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-xl lg:hidden"
+    >
+      <ul className="mx-auto grid max-w-lg grid-cols-5">
+        {navItems.map((item) => (
+          <li key={item.path}>
+            <NavLink
+              to={item.path}
+              className={({isActive}) =>
+                cn(
+                  'flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium',
+                  'transition-[color,transform] duration-150 ease-out active:scale-[0.94]',
+                  isActive ? 'text-ink' : 'text-ink-3',
+                )
+              }
+            >
+              {({isActive}) => (
+                <>
+                  <span
+                    className={cn(
+                      'flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150',
+                      isActive ? 'bg-ink text-white' : 'bg-transparent',
+                    )}
+                  >
+                    <item.icon className="size-[18px]" />
+                  </span>
+                  <span>{item.short}</span>
+                </>
+              )}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export default Sidebar;
